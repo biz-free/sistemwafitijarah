@@ -6136,7 +6136,13 @@ function namaDestinasiTrx(t) {
 function labelStatusTrx(t) {
   if (t.status==='selesai') return { kelas:'badge-green', teks:'✓ Selesai' };
   if (t.kaedah_bayaran==='consignment') {
-    if (t.jualan_disahkan) return { kelas:'badge-gold', teks:'💰 Consignment — Belum Bayar' };
+    if (t.jualan_disahkan) {
+      const baki = (t.jumlah||0) - (t.jumlah_dibayar||0);
+      if ((t.jumlah||0) <= 0) return { kelas:'badge-green', teks:'↩️ Consignment — Semua Dipulangkan (tiada bayaran)' };
+      if (baki <= 0.009) return { kelas:'badge-green', teks:'✓ Consignment — Dibayar Penuh' };
+      if ((t.jumlah_dibayar||0) > 0) return { kelas:'badge-gold', teks:`💰 Consignment — Dibayar Sebahagian (baki RM${baki.toFixed(2)})` };
+      return { kelas:'badge-gold', teks:'💰 Consignment — Belum Bayar' };
+    }
     if (t.items_terjual?.length || t.items_pulang?.length) return { kelas:'badge-purple', teks:'🤝 Consignment — Separa Disahkan' };
     return { kelas:'badge-purple', teks:'🤝 Consignment' };
   }
