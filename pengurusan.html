@@ -2730,10 +2730,18 @@ function initAll() {
 //  DASHBOARD
 // ════════════════════════════════════════════════════
 // Insentif sasaran jualan bulanan (SQL 179): kad progres di Dashboard + tetapan pemilik.
+let insentifBulanLepas = false;
+function togolInsentifBulan(lepas) { insentifBulanLepas = !!lepas; renderInsentif(); }
 async function renderInsentif() {
   const kad = document.getElementById('insentif-card'), isi = document.getElementById('insentif-isi');
   if (!kad || !useCloud) return;
-  const { data, error } = await sb.rpc('insentif_bulanan');
+  let pBulan = null;
+  if (insentifBulanLepas) {
+    const n = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Kuala_Lumpur' }));
+    const d = new Date(n.getFullYear(), n.getMonth() - 1, 1);
+    pBulan = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-01';
+  }
+  const { data, error } = await sb.rpc('insentif_bulanan', pBulan ? { p_bulan: pBulan } : {});
   if (error || !data || !data.berkuatkuasa || !(data.sasaran > 0)) { kad.style.display = 'none'; return; }
   const rm = n => 'RM ' + Number(n).toLocaleString('en-MY', { maximumFractionDigits: 0 });
   const sasaranDepan = data.seterusnya_pasukan || data.sasaran;
@@ -2749,7 +2757,9 @@ async function renderInsentif() {
   const senaraiTingkat = (data.tingkat || []).map(t => `${rm(t.min)} → ${rm(t.bonus)}`).join(' · ');
   kad.style.display = '';
   kad.style.borderLeftColor = warna;
+  const btn = (l, t) => `<button type="button" onclick="togolInsentifBulan(${l})" style="padding:4px 12px;border-radius:14px;border:1px solid var(--border,#e5e7eb);font-size:12px;cursor:pointer;background:${insentifBulanLepas === l ? warna : 'transparent'};color:${insentifBulanLepas === l ? '#fff' : 'inherit'}">${t}</button>`;
   isi.innerHTML = `
+    <div style="display:flex;gap:6px;margin-bottom:8px">${btn(false, 'Bulan Ini')}${btn(true, 'Bulan Lepas')}</div>
     <div style="font-weight:700;margin-bottom:2px">Bonus Pasukan — kutipan gabungan (setiap pekerja)</div>
     <div style="color:var(--muted);font-size:11px">${senaraiPasukan}</div>
     <div style="display:flex;justify-content:space-between;font-weight:700;margin-top:4px"><span>${rm(data.kutipan_gabungan)} / ${rm(sasaranDepan)}</span><span>${pct}%</span></div>
