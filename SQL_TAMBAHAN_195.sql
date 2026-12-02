@@ -1,6 +1,6 @@
 -- ═══════════════════════════════════════════════════════════
 -- SQL 195 — Pembaikan punca: upah consignment disahkan LEWAT dijana sbg pelarasan
--- STATUS: BELUM DIJALANKAN, BELUM DIUJI — tunggu kelulusan Amirul.
+-- STATUS: DIJALANKAN 2 Dis 2026 (diluluskan Amirul); fungsi BELUM diuji secara sebenar.
 --
 -- MASALAH: sahkan_jualan_konsainan() kemas kini items_terjual tetapi tak sentuh
 -- baucar. Kalau baucar harian pekerja (tarikh transaksi) dah 'diluluskan'/'dibayar',

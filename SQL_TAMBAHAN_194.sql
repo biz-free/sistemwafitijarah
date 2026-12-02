@@ -1,6 +1,6 @@
 -- ═══════════════════════════════════════════════════════════
 -- SQL 194 — Pelarasan KREDIT RM9 untuk Nadia (upah consignment tertinggal)
--- STATUS: BELUM DIJALANKAN — tunggu kelulusan Amirul.
+-- STATUS: DIJALANKAN 2 Dis 2026 (diluluskan Amirul).
 --
 -- PUNCA: upah consignment disahkan SELEPAS baucar harian diluluskan, jadi tak
 -- masuk baucar (cipta_baucar_harian hanya kemas kini baucar berstatus 'draf').
