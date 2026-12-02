@@ -1099,6 +1099,7 @@
     <div class="card" id="baucar-saya-card">
       <div class="card-title">🧾 Baucar Saya</div>
       <div style="font-size:12px;color:var(--muted);margin-bottom:12px">Baucar harian dijana automatik sebaik anda Thumb Out — akan muncul di sini sebaik pemilik semak & luluskan.</div>
+      <div id="upah-tertunggak-saya-box" style="display:none;background:#FFF8E1;border:1px dashed var(--gold);border-radius:10px;padding:12px;margin-bottom:12px"></div>
       <div class="form-group"><input type="month" class="form-input" id="baucar-saya-bulan" onchange="renderBaucarSaya()" /></div>
       <div id="baucar-saya-list"></div>
     </div>
@@ -8123,6 +8124,7 @@ async function renderBaucarSaya() {
   const el = document.getElementById('baucar-saya-list');
   if (!el) return;
   if (!useCloud) { el.innerHTML = '<div class="empty"><div class="empty-text">Ciri ini perlu Supabase disambungkan</div></div>'; return; }
+  renderUpahTertunggak();
   const bulan = document.getElementById('baucar-saya-bulan').value;
   const { data, error } = await sb.from('baucar_bayaran').select('*').eq('pekerja_id', DATA.currentUser.id).eq('bulan', bulan).not('status','in','(draf,dibatalkan)');
   if (error) { el.innerHTML = `<div class="empty"><div class="empty-text">Gagal muat: ${esc(error.message)}</div></div>`; return; }
@@ -8146,7 +8148,7 @@ async function renderBaucarSaya() {
         ${v.butiran?`<div style="margin-bottom:4px">Upah ${fmt(v.butiran.upah)} + Minyak ${fmt(v.butiran.minyak)} (${(v.butiran.km||0).toFixed(1)}km) + Makan ${fmt(v.butiran.makan)}${v.butiran.upahEdagang?` + E-dagang ${fmt(v.butiran.upahEdagang)}`:''}</div>
         ${v.butiran.bonus>0?`<div style="margin-bottom:4px;color:var(--gold)">🏪 Bonus Kedai Baru hari ini: ${fmt(v.butiran.bonus)} (dikumpul berasingan, tiada dlm jumlah di atas)</div>`:''}
         ${(v.butiran.bonusTerkumpulMatang||v.butiran.bonusTerkumpulBelumMatang)?`<div style="margin-bottom:4px">📦 Bonus Kedai Terkumpul — Matang: <strong style="color:var(--green)">${fmt(v.butiran.bonusTerkumpulMatang||0)}</strong> · Belum Matang: ${fmt(v.butiran.bonusTerkumpulBelumMatang||0)}</div>`:''}
-        ${v.butiran.pelarasan>0?`<div style="margin-bottom:4px;color:var(--red)">🔻 Pelarasan Kos Dipulangkan (transaksi dipadam — pulangan/batal kedai sebelum ini): −${fmt(v.butiran.pelarasan)}</div>`:''}`:''}
+        ${v.butiran.pelarasan>0?`<div style="margin-bottom:4px;color:var(--red)">🔻 Pelarasan Kos Dipulangkan (transaksi dipadam — pulangan/batal kedai sebelum ini): −${fmt(v.butiran.pelarasan)}</div>`:v.butiran.pelarasan<0?`<div style="margin-bottom:4px;color:var(--green)">🔺 Upah Tertunggak Dimasukkan (upah hari sebelum ini yang tertinggal): +${fmt(-v.butiran.pelarasan)}</div>`:''}`:''}
         Jumlah Upah ${fmt(v.jumlah)} − Cash ditangan ${fmt(v.cash_ditangan)} = <strong style="color:${v.baki>=0?'var(--green)':'var(--red)'}">${v.baki>=0?'Baki pemilik transfer':'Anda perlu serah lebihan'} ${fmt(Math.abs(v.baki))}</strong>
         ${v.baki<0?`<div style="margin-top:4px;font-size:10px;color:var(--muted)">ℹ️ Snapshot hari ini sahaja — kalau sudah serah cash (hari ini/hari lain) yang menutup jumlah ni, semak "Cash Saya Dipegang" di Dashboard utk status TERKINI sebenar.</div>`:''}
       </div>`:''}
@@ -8160,6 +8162,39 @@ async function renderBaucarSaya() {
 // Pelarasan Kos Pekerja yang masih TERTUNGGAK (belum ditolak drpd mana-mana baucar
 // lagi) — telus kpd pemilik supaya nampak jelas apa akan ditolak drpd baucar harian
 // SETERUSNYA setiap pekerja (lihat padam_transaksi_kedai/cipta_baucar_harian).
+// Senarai pelarasan belum diselaraskan -> HTML. jumlah_total NEGATIF = KREDIT (upah
+// tertinggal, akan DITAMBAH); POSITIF = tolakan (akan DITOLAK) pada baucar harian seterusnya.
+function htmlPelarasanTertunggak(data, tunjukNama) {
+  const jumlahBersih = data.reduce((a,p)=>a+(+p.jumlah_total||0),0); // + = tolak, - = tambah
+  const baris = data.map(p=>{
+    const kredit = (+p.jumlah_total||0) < 0;
+    return `<div class="list-item" style="background:#fff;border-radius:6px;padding:6px 8px;margin-bottom:4px">
+      <div>
+        <div class="list-item-title" style="font-size:12px">${tunjukNama?esc(PROFIL_NAMA_CACHE[p.pekerja_id]||p.pekerja_id)+' · ':''}${esc(p.kedai_nama||'')} (${fmtD(p.tarikh_asal)})</div>
+        <div class="list-item-sub" style="font-size:10px">${esc(p.sebab||'')}</div>
+      </div>
+      <div class="list-item-val" style="font-size:12px;color:${kredit?'var(--green)':'var(--red)'}">${kredit?'+':'−'}${fmt(Math.abs(p.jumlah_total))}</div>
+    </div>`;}).join('');
+  return {baris, jumlahBersih};
+}
+
+// Paparan PEKERJA: upah tertunggak/pelarasan yg belum masuk mana-mana baucar. Dimasukkan
+// automatik ke baucar harian SETERUSNYA; hilang dari sini bila sudah diselaraskan.
+async function renderUpahTertunggak() {
+  const box = document.getElementById('upah-tertunggak-saya-box');
+  if (!box || !DATA?.currentUser) return;
+  const { data, error } = await sb.from('pelarasan_kos_pekerja').select('*').eq('pekerja_id', DATA.currentUser.id).eq('status','belum_diselaraskan').order('tarikh_asal',{ascending:true});
+  if (error || !data?.length) { box.style.display = 'none'; return; }
+  const {baris, jumlahBersih} = htmlPelarasanTertunggak(data, false);
+  const tambah = jumlahBersih < 0;
+  box.style.display = '';
+  box.innerHTML = `<div style="font-weight:700;font-size:13px;margin-bottom:4px;color:var(--gold)">🕓 Upah Tertunggak (belum dibayar)</div>
+    <div style="font-size:11px;color:var(--muted);margin-bottom:8px">Kos/upah yang belum masuk mana-mana baucar. Akan <strong>dimasukkan automatik ke baucar harian seterusnya</strong> anda. Kalau baucar seterusnya tak nampak pelarasan ini, beritahu pemilik.</div>
+    ${baris}
+    <div style="font-size:12px;font-weight:700;margin-top:6px;color:${tambah?'var(--green)':'var(--red)'}">Bersih: ${tambah?'+':'−'}${fmt(Math.abs(jumlahBersih))} pada baucar seterusnya</div>`;
+}
+
+// Paparan PEMILIK: semua pekerja, supaya upah yg tertinggal tak terlepas pandang.
 async function renderPelarasanTertunda() {
   const box = document.getElementById('pelarasan-tertunda-box');
   if (!box || currentRole!=='pemilik') return;
@@ -8167,11 +8202,11 @@ async function renderPelarasanTertunda() {
   if (error || !data?.length) { box.style.display = 'none'; return; }
   if (!Object.keys(PROFIL_NAMA_CACHE).length) await muatProfilNamaCache();
   box.style.display = '';
-  document.getElementById('pelarasan-tertunda-list').innerHTML = data.map(p=>`
-    <div class="list-item" style="background:#fff;border-radius:6px;padding:6px 8px;margin-bottom:4px">
-      <div class="list-item-title" style="font-size:12px">${esc(PROFIL_NAMA_CACHE[p.pekerja_id]||p.pekerja_id)} · ${esc(p.kedai_nama||'')} (${fmtD(p.tarikh_asal)})</div>
-      <div class="list-item-val" style="font-size:12px;color:var(--red)">−${fmt(p.jumlah_total)}</div>
-    </div>`).join('');
+  const {baris} = htmlPelarasanTertunggak(data, true);
+  const kredit = data.filter(p=>(+p.jumlah_total||0)<0).reduce((a,p)=>a-(+p.jumlah_total),0);
+  const tolak = data.filter(p=>(+p.jumlah_total||0)>0).reduce((a,p)=>a+(+p.jumlah_total),0);
+  document.getElementById('pelarasan-tertunda-list').innerHTML = baris +
+    `<div style="font-size:12px;font-weight:700;margin-top:6px">Upah tertunggak (tambah): <span style="color:var(--green)">${fmt(kredit)}</span> · Tolakan: <span style="color:var(--red)">${fmt(tolak)}</span></div>`;
 }
 
 async function renderBaucarList() {
@@ -8226,7 +8261,7 @@ async function renderBaucarList() {
         ${v.butiran?`<div style="margin-bottom:4px">Upah ${fmt(v.butiran.upah)} + Minyak ${fmt(v.butiran.minyak)} (${(v.butiran.km||0).toFixed(1)}km) + Makan ${fmt(v.butiran.makan)}${v.butiran.upahEdagang?` + E-dagang ${fmt(v.butiran.upahEdagang)}`:''}</div>
         ${v.butiran.bonus>0?`<div style="margin-bottom:4px;color:var(--gold)">🏪 Bonus Kedai Baru hari ini: ${fmt(v.butiran.bonus)} (dikumpul berasingan, tiada dlm jumlah di atas)</div>`:''}
         ${(v.butiran.bonusTerkumpulMatang||v.butiran.bonusTerkumpulBelumMatang)?`<div style="margin-bottom:4px">📦 Bonus Kedai Terkumpul — Matang: <strong style="color:var(--green)">${fmt(v.butiran.bonusTerkumpulMatang||0)}</strong> · Belum Matang: ${fmt(v.butiran.bonusTerkumpulBelumMatang||0)}</div>`:''}
-        ${v.butiran.pelarasan>0?`<div style="margin-bottom:4px;color:var(--red)">🔻 Pelarasan Kos Dipulangkan (transaksi dipadam — pulangan/batal kedai sebelum ini): −${fmt(v.butiran.pelarasan)}</div>`:''}`:''}
+        ${v.butiran.pelarasan>0?`<div style="margin-bottom:4px;color:var(--red)">🔻 Pelarasan Kos Dipulangkan (transaksi dipadam — pulangan/batal kedai sebelum ini): −${fmt(v.butiran.pelarasan)}</div>`:v.butiran.pelarasan<0?`<div style="margin-bottom:4px;color:var(--green)">🔺 Upah Tertunggak Dimasukkan (upah hari sebelum ini yang tertinggal): +${fmt(-v.butiran.pelarasan)}</div>`:''}`:''}
         Jumlah Upah ${fmt(v.jumlah)} − Cash ditangan ${fmt(v.cash_ditangan)} = <strong style="color:${v.baki>=0?'var(--green)':'var(--red)'}">${v.baki>=0?'Baki pemilik transfer':'Pekerja perlu serah lebihan'} ${fmt(Math.abs(v.baki))}</strong>
         ${v.baki<0?`<div style="margin-top:4px;font-size:10px;color:var(--muted)">ℹ️ Snapshot hari ini sahaja — kalau pekerja sudah serah cash (hari ini/hari lain) yang menutup jumlah ni, semak "Cash Dipegang Semua Pekerja" utk status TERKINI sebenar.</div>`:''}
       </div>`:''}
