@@ -1,5 +1,5 @@
 -- SQL 197 — cipta_baucar_harian: pelarasan tertunggak masuk HANYA pada hari pekerja bekerja
--- STATUS: BELUM DIJALANKAN — tunggu kelulusan Amirul.
+-- STATUS: SUDAH DIJALANKAN (2 Dis 2026, atas arahan Amirul) pada DB Wafi.
 -- Masalah: jana baucar manual (pemilik) untuk tarikh pekerja tak bekerja akan menelan pelarasan
 -- belum_diselaraskan. Penyelesaian: ambil pelarasan baharu hanya jika v_upah > 0 atau v_cash > 0
 -- (sebelum tolak pelarasan). Pelarasan yang sudah terikat pada baucar sedia ada tidak terjejas.

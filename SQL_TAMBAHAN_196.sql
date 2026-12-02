@@ -1,5 +1,5 @@
 -- SQL 196 — cipta_baucar_harian: papar pelarasan KREDIT (negatif) dalam butiran baucar
--- STATUS: BELUM DIJALANKAN — tunggu kelulusan Amirul.
+-- STATUS: DIGANTIKAN OLEH SQL 197 (yang merangkumi perubahan ini) — JANGAN jalankan.
 -- Sebelum ini butiran.pelarasan hanya ditulis bila jumlah > 0, jadi upah kredit
 -- (negatif) masuk dalam jumlah baucar tetapi TIDAK kelihatan pada butiran. Satu-satunya
 -- perubahan: `v_pelarasan_total > 0` -> `<> 0`. Selebihnya sama seperti definisi semasa.
