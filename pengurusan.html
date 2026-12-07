@@ -4513,6 +4513,13 @@ function prosesGambarKedai(file) {
   });
 }
 
+// Seragamkan no. telefon kedai utk banding pendua: digit sahaja, 60xxx -> 0xxx.
+function normalTelKedai(t) {
+  let d = String(t||'').replace(/\D/g,'');
+  if (d.startsWith('60')) d = '0'+d.slice(2);
+  return d.length >= 9 ? d : '';
+}
+
 async function saveKedai() {
   const nama=document.getElementById('f-kedai-nama').value.trim();
   const alamat=document.getElementById('f-kedai-alamat').value.trim();
@@ -4526,6 +4533,25 @@ async function saveKedai() {
   // tepat/isyarat lemah) — cuma minta pengesahan SEDAR sebelum teruskan.
   if (currentRole==='pekerja' && kedaiJarakGpsKm!==null && kedaiJarakGpsKm>5) {
     if (!confirm(`⚠️ Pin kedai ini ~${kedaiJarakGpsKm.toFixed(1)}km dari lokasi GPS anda sekarang.\n\nYakin ini lokasi kedai yang BETUL? (Pin tersalah letak boleh jejaskan kiraan minyak/upah anda kemudian)`)) return;
+  }
+
+  // Amaran kedai pendua (daftar BARU sahaja) — pin dalam 50m ATAU telefon sama dgn kedai
+  // sedia ada. Tak block (kadang memang 2 kedai di blok sama) — minta pengesahan sedar.
+  if (adalahBaru) {
+    const latIn = parseFloat(document.getElementById('f-kedai-lat').value);
+    const lngIn = parseFloat(document.getElementById('f-kedai-lng').value);
+    const telIn = normalTelKedai(document.getElementById('f-kedai-tel').value);
+    const serupa = [];
+    DATA.kedai.forEach(k=>{
+      const sebab = [];
+      if (isFinite(latIn) && isFinite(lngIn) && k.lat && k.lng) {
+        const m = haversineKm({lat:latIn,lng:lngIn},{lat:k.lat,lng:k.lng})*1000;
+        if (m <= 50) sebab.push(`pin hanya ~${Math.round(m)}m`);
+      }
+      if (telIn && normalTelKedai(k.telefon)===telIn) sebab.push('telefon sama');
+      if (sebab.length) serupa.push(`• ${k.nama} (${sebab.join(', ')})`);
+    });
+    if (serupa.length && !confirm(`⚠️ Kedai ini mungkin SUDAH BERDAFTAR:\n\n${serupa.slice(0,5).join('\n')}\n\nJika kedai yang sama, tekan Cancel dan guna kedai sedia ada. Jika memang kedai berbeza, tekan OK untuk teruskan.`)) return;
   }
 
   let gambarUrls = kedaiGambarUrlsSedia;
