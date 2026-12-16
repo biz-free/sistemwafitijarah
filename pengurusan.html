@@ -581,6 +581,8 @@
         <div class="card-title" style="color:var(--purple)">🎒 Stok Bawaan Saya</div>
         <div id="pindahan-menunggu-saya"></div>
         <div id="pindahan-dihantar-saya"></div>
+        <div id="tarik-menunggu-saya"></div>
+        <div id="tarik-dihantar-saya"></div>
         <div id="stok-bawaan-ringkasan" style="display:flex;gap:8px;margin-bottom:10px"></div>
         <div id="stok-bawaan-list"></div>
         <div class="btn-row">
@@ -588,6 +590,7 @@
           <button class="btn btn-secondary btn-sm" onclick="showModal('modal-pulang-stok')">📤 Pulangkan Stok</button>
         </div>
         <button class="btn btn-secondary btn-sm" style="width:100%;margin-top:8px" onclick="bukaModalMintaPindah()">🔀 Pindah Stok ke Pekerja Lain</button>
+        <button class="btn btn-secondary btn-sm" style="width:100%;margin-top:8px" onclick="bukaModalMintaTarik()">🙋 Minta Stok daripada Pekerja Lain</button>
         <button class="btn btn-secondary btn-sm" style="width:100%;margin-top:8px;color:var(--red);border-color:var(--red)" onclick="bukaModalSerahReject()">🚫 Serah Produk Reject</button>
         <div style="font-size:10px;color:var(--muted);margin-top:8px">Perlu Thumb In dahulu sebelum boleh ambil stok bawaan.</div>
         <div class="divider" style="margin:14px 0"></div>
@@ -1807,6 +1810,17 @@ mula drpd 0) supaya sentiasa padan realiti walaupun ada jurang sejarah lampau. -
     <div class="form-group"><label class="form-label">Kuantiti</label><input type="number" class="form-input" id="mp-qty" placeholder="0" min="1" /></div>
     <div class="form-group"><label class="form-label">Kepada Pekerja</label><select class="form-input" id="mp-kepada"></select></div>
     <button class="btn btn-primary" onclick="hantarMintaPindah()">📤 Hantar</button>
+  </div>
+</div>
+
+<div class="modal-overlay" id="modal-minta-tarik">
+  <div class="modal-box">
+    <div class="modal-title">🙋 Minta Stok daripada Pekerja Lain<button class="modal-close" onclick="closeModal('modal-minta-tarik')">✕ Tutup</button></div>
+    <div style="font-size:11px;color:var(--muted);margin-bottom:10px">Guna bila pekerja lain sepatutnya pindah stok kepada anda tetapi terlupa. Stok berpindah ke bawaan anda <b>hanya selepas pekerja itu tekan Lulus</b>. Permintaan luput selepas 3 hari. Pemakluman dihantar ke group WhatsApp Team Sales.</div>
+    <div class="form-group"><label class="form-label">Minta daripada</label><select class="form-input" id="mt-dari" onchange="muatProdukMintaTarik()"></select></div>
+    <div class="form-group"><label class="form-label">Produk</label><select class="form-input" id="mt-produk"></select></div>
+    <div class="form-group"><label class="form-label">Kuantiti</label><input type="number" class="form-input" id="mt-qty" placeholder="0" min="1" /></div>
+    <button class="btn btn-primary" onclick="hantarMintaTarik()">📤 Hantar Permintaan</button>
   </div>
 </div>
 
@@ -5035,6 +5049,7 @@ async function loadStokBawaan() {
   renderStokBawaanList();
   muatPindahanMenungguSaya();
   muatPindahanDihantarSaya();
+  muatTarikSaya();
 }
 
 // Pindahan stok dari pekerja lain yang MENUNGGU penerima sahkan (SQL_TAMBAHAN_176).
@@ -5315,6 +5330,94 @@ async function hantarMintaPindah() {
   toast('📤 Dihantar — menunggu '+namaPenerima+' tekan Terima');
   await loadStokBawaan();
   await loadSerahanProdukSaya();
+}
+
+
+// ── Minta stok daripada pekerja lain (SQL_TAMBAHAN_199) ──
+// Peminta (A) hantar permintaan; pemegang stok (B) tekan Lulus -> stok B terus pindah ke A.
+async function bukaModalMintaTarik() {
+  const { data: rakan, error } = await sb.rpc('senarai_rakan_pekerja');
+  if (error) return toast('Gagal muat senarai pekerja: '+error.message,'err');
+  const senarai = (rakan||[]).filter(p=>p.id!==DATA.currentUser.id);
+  if (!senarai.length) return toast('Tiada pekerja lain','err');
+  document.getElementById('mt-dari').innerHTML = senarai.map(p=>`<option value="${p.id}">${esc(p.nama)}</option>`).join('');
+  document.getElementById('mt-qty').value = '';
+  showModal('modal-minta-tarik');
+  await muatProdukMintaTarik();
+}
+
+async function muatProdukMintaTarik() {
+  const dari = document.getElementById('mt-dari').value;
+  const sel = document.getElementById('mt-produk');
+  sel.innerHTML = '<option value="">Memuat...</option>';
+  const { data, error } = await sb.from('stok_pekerja').select('stok_id,kuantiti').eq('pekerja_id', dari).gt('kuantiti',0);
+  if (error) { sel.innerHTML = '<option value="">Gagal muat</option>'; return; }
+  sel.innerHTML = (data||[]).map(r=>{ const s=DATA.stok.find(s=>s.id===r.stok_id); return `<option value="${r.stok_id}" data-max="${r.kuantiti}">${esc(s?.nama||r.stok_id)} (ada: ${r.kuantiti} ${esc(s?.unit||'')})</option>`; }).join('') || '<option value="">-- Pekerja ini tiada stok bawaan --</option>';
+}
+
+async function hantarMintaTarik() {
+  const dari = document.getElementById('mt-dari').value;
+  const stokId = document.getElementById('mt-produk').value;
+  const qty = +document.getElementById('mt-qty').value;
+  if (!dari || !stokId || qty<1) return toast('Pilih pekerja, produk dan kuantiti','err');
+  const maks = +(document.getElementById('mt-produk').selectedOptions[0]?.dataset.max||0);
+  if (qty > maks) return toast('Kuantiti melebihi stok pekerja itu ('+maks+')','err');
+  const namaDari = document.getElementById('mt-dari').selectedOptions[0]?.textContent || '';
+  const namaProduk = DATA.stok.find(s=>s.id===stokId)?.nama || stokId;
+  if (!confirm(`Hantar permintaan?\n\nProduk: ${namaProduk}\nKuantiti: ${qty}\nDaripada: ${namaDari}\n\nStok hanya masuk bawaan anda selepas ${namaDari} tekan Lulus.`)) return;
+  const { error } = await sb.rpc('minta_tarik_stok', { p_id: genId('MT'), p_dari:dari, p_stok_id:stokId, p_qty:qty });
+  if (error) return toast('Gagal: '+error.message,'err');
+  closeModal('modal-minta-tarik');
+  toast('📤 Permintaan dihantar — menunggu '+namaDari+' tekan Lulus');
+  await muatTarikSaya();
+}
+
+async function muatTarikSaya() {
+  const elM = document.getElementById('tarik-menunggu-saya');
+  const elD = document.getElementById('tarik-dihantar-saya');
+  if (!elM || !elD || !useCloud) return;
+  const { data, error } = await sb.from('permintaan_pindah').select('*').eq('status','menunggu').order('created_at',{ascending:false});
+  if (error) { elM.innerHTML = ''; elD.innerHTML = ''; return; }
+  const uid = DATA.currentUser.id;
+  const untukSaya = (data||[]).filter(r=>r.pemegang_id===uid);
+  const olehSaya = (data||[]).filter(r=>r.peminta_id===uid);
+  if (!Object.keys(PROFIL_NAMA_CACHE).length) await muatProfilNamaCache();
+  elM.innerHTML = untukSaya.length ? `<div style="font-size:12px;font-weight:700;color:var(--gold);margin-bottom:6px">🙋 PEKERJA LAIN MINTA STOK DARIPADA ANDA</div>` +
+    untukSaya.map(r=>`
+    <div class="list-item" style="display:block;border-left:3px solid var(--gold);padding-left:8px;margin-bottom:8px">
+      <div class="list-item-title">${esc(r.stok_nama)} ×${r.kuantiti}</div>
+      <div class="list-item-sub">Diminta oleh ${esc(PROFIL_NAMA_CACHE[r.peminta_id]||'pekerja lain')} · ${fmtDT(r.created_at)}</div>
+      <div style="font-size:10px;color:var(--muted);margin-top:2px">Tekan Lulus = stok ini terus ditolak daripada bawaan anda dan masuk bawaan peminta. Luput sendiri selepas 3 hari.</div>
+      <div style="display:flex;gap:6px;margin-top:8px">
+        <button class="btn btn-primary btn-sm" style="width:auto" onclick="putuskanTarik('${r.id}',true)">✅ Lulus</button>
+        <button class="btn btn-secondary btn-sm" style="width:auto;color:var(--red)" onclick="putuskanTarik('${r.id}',false)">✕ Tolak</button>
+      </div>
+    </div>`).join('') + '<div class="divider" style="margin:10px 0"></div>' : '';
+  elD.innerHTML = olehSaya.length ? `<div style="font-size:12px;font-weight:700;color:var(--gold);margin-bottom:6px">⏳ PERMINTAAN SAYA — MENUNGGU KELULUSAN</div>` +
+    olehSaya.map(r=>`
+    <div class="list-item" style="display:block;border-left:3px solid var(--gold);padding-left:8px;margin-bottom:8px">
+      <div class="list-item-title">${esc(r.stok_nama)} ×${r.kuantiti}</div>
+      <div class="list-item-sub">Daripada ${esc(PROFIL_NAMA_CACHE[r.pemegang_id]||'pekerja lain')} · ${fmtDT(r.created_at)}</div>
+      <button class="btn btn-secondary btn-sm" style="width:auto;margin-top:8px;color:var(--red)" onclick="batalTarik('${r.id}')">✕ Batalkan permintaan</button>
+    </div>`).join('') + '<div class="divider" style="margin:10px 0"></div>' : '';
+}
+
+async function putuskanTarik(id, lulus) {
+  if (lulus && !confirm('Lulus permintaan ini? Stok akan terus ditolak daripada bawaan anda dan dipindah kepada peminta.')) return;
+  if (!lulus && !confirm('Tolak permintaan ini?')) return;
+  const { error } = await sb.rpc('putuskan_tarik_stok', { p_id:id, p_lulus:lulus });
+  if (error) return toast('Gagal: '+error.message,'err');
+  toast(lulus ? '✅ Diluluskan — stok dipindah kepada peminta' : '✕ Permintaan ditolak');
+  await loadStokBawaan();
+  await loadSerahanProdukSaya();
+}
+
+async function batalTarik(id) {
+  if (!confirm('Batalkan permintaan ini?')) return;
+  const { error } = await sb.rpc('batal_tarik_stok', { p_id:id });
+  if (error) return toast('Gagal: '+error.message,'err');
+  toast('✕ Permintaan dibatalkan');
+  await muatTarikSaya();
 }
 
 // Pindahan yang SAYA hantar & masih menunggu penerima — boleh dibatalkan (stok pulang).
