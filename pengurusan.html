@@ -253,6 +253,7 @@
     #scroll-top-btn.show { display:flex;opacity:1; }
 
     /* ── MODAL ── */
+    .pac-container { z-index:2000 !important; }
     .modal-overlay { position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:1000;display:none;align-items:flex-end;justify-content:center; }
     .modal-overlay.show { display:flex; }
     .modal-box { background:#fff;border-radius:20px 20px 0 0;padding:24px 20px;width:100%;max-width:600px;max-height:85vh;overflow-y:auto; }
@@ -1651,6 +1652,16 @@
     <div style="font-size:11px;color:var(--muted);margin-bottom:8px">Sesi 30 hari terakhir. Isi lat,lng (cth <b>5.8123,100.5012</b> — salin dari Google Maps) atau kosongkan untuk padam. Perubahan hanya menjejaskan baucar yang dijana/diluluskan SELEPAS ini.</div>
     <label style="font-size:12px"><input type="checkbox" id="elt-kosong" checked onchange="bukaEditLokasiThumb()" /> Papar sesi yang koordinatnya kosong sahaja</label>
     <div id="elt-senarai" style="margin-top:8px"></div>
+  </div>
+</div>
+
+<div class="modal-overlay" id="modal-peta-pilih" style="z-index:1100">
+  <div class="modal-box">
+    <div class="modal-title">🗺️ Cari Lokasi di Peta<button class="modal-close" onclick="closeModal('modal-peta-pilih')">✕ Tutup</button></div>
+    <input type="text" class="form-input" id="peta-pilih-cari" placeholder="Cari nama kedai / alamat / tempat…" />
+    <div id="peta-pilih-map" style="height:340px;border-radius:12px;margin-top:8px;background:#eee"></div>
+    <div id="peta-pilih-info" style="font-size:12px;color:var(--muted);margin:8px 0">Ketik pada peta untuk letak pin, atau cari tempat di atas.</div>
+    <button class="btn btn-primary" id="peta-pilih-guna" onclick="gunaLokasiPeta()" disabled>✅ Guna lokasi ini</button>
   </div>
 </div>
 
@@ -10982,11 +10993,55 @@ async function bukaEditLokasiThumb() {
   el.innerHTML = senarai.map(k=>{
     const nama = pk?.find(p=>p.id===k.pekerja_id)?.nama || '?';
     const id = esc(k.id);
-    const medan = (jenis, lat, lng, masa) => `<div class="form-group"><label class="form-label">${jenis} — ${masa?fmtDT(masa):'belum'}</label><input type="text" class="form-input" id="elt-${jenis}-${id}" value="${nilai(lat,lng)}" placeholder="lat,lng" ${masa?'':'disabled'} /></div>`;
+    const medan = (jenis, lat, lng, masa) => `<div class="form-group"><label class="form-label">${jenis} — ${masa?fmtDT(masa):'belum'}</label><div style="display:flex;gap:6px"><input type="text" class="form-input" id="elt-${jenis}-${id}" value="${nilai(lat,lng)}" placeholder="lat,lng" ${masa?'':'disabled'} />${masa?`<button type="button" class="btn btn-secondary" style="white-space:nowrap" onclick="bukaPetaPilih('elt-${jenis}-${id}')">🗺️ Peta</button>`:''}</div></div>`;
     return `<div class="card" style="padding:10px;margin-bottom:8px"><div style="font-weight:600;font-size:13px">${esc(nama)} · ${id}</div>
       ${medan('in',k.thumb_in_lat,k.thumb_in_lng,k.thumb_in_masa)}${medan('out',k.thumb_out_lat,k.thumb_out_lng,k.thumb_out_masa)}
       <button class="btn btn-primary" onclick="simpanLokasiThumb('${id}')">💾 Simpan</button></div>`;
   }).join('');
+}
+
+// ── Pemilik: cari lokasi terus di peta utk isi koordinat Thumb In/Out ──
+let _petaPilih = null, _petaPilihPin = null, _petaPilihInputId = null, _petaPilihPos = null;
+async function bukaPetaPilih(inputId) {
+  if (!isGoogleMapsDikonfigur()) return toast('Peta belum aktif (Google Maps API key)','err');
+  _petaPilihInputId = inputId; _petaPilihPos = null;
+  document.getElementById('peta-pilih-guna').disabled = true;
+  document.getElementById('peta-pilih-info').textContent = 'Ketik pada peta untuk letak pin, atau cari tempat di atas.';
+  showModal('modal-peta-pilih');
+  try { await muatkanGoogleMaps(); } catch(e) { return toast(e.message,'err'); }
+  const mapEl = document.getElementById('peta-pilih-map');
+  const sedia = _parseLatLng(document.getElementById(inputId).value);
+  const pusat = sedia && sedia.lat!=null ? { lat:sedia.lat, lng:sedia.lng } : PETA_PUSAT_DEFAULT;
+  if (!_petaPilih) {
+    _petaPilih = new google.maps.Map(mapEl, { center: pusat, zoom: 8, streetViewControl:false, mapTypeControl:true });
+    _petaPilih.addListener('click', e => letakPinPeta(e.latLng.lat(), e.latLng.lng()));
+    const inp = document.getElementById('peta-pilih-cari');
+    const ac = new google.maps.places.Autocomplete(inp, { componentRestrictions:{ country:'my' }, fields:['geometry','name'] });
+    ac.addListener('place_changed', () => {
+      const g = ac.getPlace()?.geometry; if (!g) return;
+      if (g.viewport) _petaPilih.fitBounds(g.viewport); else { _petaPilih.setCenter(g.location); _petaPilih.setZoom(17); }
+      letakPinPeta(g.location.lat(), g.location.lng());
+    });
+  }
+  google.maps.event.trigger(_petaPilih, 'resize');
+  _petaPilih.setCenter(pusat); _petaPilih.setZoom(sedia && sedia.lat!=null ? 16 : 8);
+  if (_petaPilihPin) { _petaPilihPin.setMap(null); _petaPilihPin = null; }
+  if (sedia && sedia.lat!=null) letakPinPeta(sedia.lat, sedia.lng);
+}
+function letakPinPeta(lat, lng) {
+  _petaPilihPos = { lat, lng };
+  if (!_petaPilihPin) _petaPilihPin = new google.maps.Marker({ map:_petaPilih, draggable:true });
+  _petaPilihPin.setPosition(_petaPilihPos);
+  _petaPilihPin.addListener && google.maps.event.clearListeners(_petaPilihPin,'dragend');
+  _petaPilihPin.addListener('dragend', e => letakPinPeta(e.latLng.lat(), e.latLng.lng()));
+  document.getElementById('peta-pilih-info').textContent = `📍 ${lat.toFixed(6)}, ${lng.toFixed(6)}`;
+  document.getElementById('peta-pilih-guna').disabled = false;
+}
+function gunaLokasiPeta() {
+  if (!_petaPilihPos) return;
+  document.getElementById(_petaPilihInputId).value = `${_petaPilihPos.lat.toFixed(6)},${_petaPilihPos.lng.toFixed(6)}`;
+  closeModal('modal-peta-pilih');
+  toast('Koordinat diisi — tekan 💾 Simpan untuk simpan');
 }
 
 function _parseLatLng(v) {
