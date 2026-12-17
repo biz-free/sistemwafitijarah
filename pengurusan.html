@@ -8458,7 +8458,29 @@ async function lihatResitBaucar(path) {
   window.open(data.signedUrl, '_blank');
 }
 
+// Sekat kelulusan baucar upah_harian jika mana-mana sesi hari itu tiada koordinat
+// lengkap Thumb In & Thumb Out (kos km tak boleh dipercayai). Pemilik perlu isi
+// dahulu melalui 📍 Edit Koordinat Thumb In/Out.
+async function semakKoordinatLengkapBaucar(id) {
+  const v = (BAUCAR_CACHE||[]).find(x=>x.id===id);
+  if (!v || v.kategori!=='upah_harian' || !v.tarikh) return { ok:true };
+  const keUTC = s => new Date(s + '+08:00').toISOString();
+  const { data: sesi, error } = await sb.from('kehadiran').select('*')
+    .eq('pekerja_id', v.pekerja_id)
+    .gte('thumb_in_masa', keUTC(v.tarikh+'T00:00:00'))
+    .lte('thumb_in_masa', keUTC(v.tarikh+'T23:59:59'));
+  if (error) return { ok:false, mesej:'Gagal semak koordinat: '+error.message };
+  const ada = (a,b)=> a!=null && b!=null;
+  const kurang = (sesi||[]).filter(k=> !ada(k.thumb_in_lat,k.thumb_in_lng) || !k.thumb_out_masa || !ada(k.thumb_out_lat,k.thumb_out_lng));
+  if (kurang.length) return { ok:false, mesej:`Tak boleh lulus: ${kurang.length} sesi pada ${v.tarikh} koordinat Thumb In/Out tak lengkap. Isi dahulu melalui "📍 Edit Koordinat Thumb In/Out".` };
+  return { ok:true };
+}
+
 async function ubahStatusBaucar(id, status) {
+  if (status === 'diluluskan' || status === 'dibayar') {
+    const sem = await semakKoordinatLengkapBaucar(id);
+    if (!sem.ok) { toast(sem.mesej,'err'); await renderBaucarList(); return; }
+  }
   const kemaskini = { status };
   if (status === 'diluluskan') { kemaskini.diluluskan_oleh = DATA.currentUser.id; kemaskini.diluluskan_pada = new Date().toISOString(); }
   if (status === 'dibayar') kemaskini.dibayar_pada = new Date().toISOString();
